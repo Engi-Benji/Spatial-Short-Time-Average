@@ -211,6 +211,8 @@ def processing_pipeline(
     # -------------------------
         # Classification
     # -------------------------
+    t0 = perf_counter()
+
     window_height = 120
     window_width = 20
 
@@ -263,15 +265,17 @@ def processing_pipeline(
                 _, predicted = torch.max(outputs.data, 1)
 
                 # for 2 classes: 0 = Cracking, 1 = Other
-                for w, p in zip(x, predicted):
-                    w_img = w.squeeze(0).cpu().numpy()
+                # for w, p in zip(x, predicted):
+                #     w_img = w.squeeze(0).cpu().numpy()
                     
-                    fig, ax = plt.subplots()
-                    img1 = ax.imshow(w_img, aspect='auto', interpolation='none')
-                    img1.set_cmap(cm.get_cmap('bwr'))
-                    plt.title(f"Predicted Class: {p.item()}")
-                    plt.show(block=True)
-                    plt.close()
+                #     fig, ax = plt.subplots()
+                #     img1 = ax.imshow(w_img, aspect='auto', interpolation='none')
+                #     img1.set_cmap(cm.get_cmap('bwr'))
+                #     plt.title(f"Predicted Class: {p.item()}")
+                #     plt.show(block=True)
+                #     plt.close()
+
+    print(f"Classification: {perf_counter() - t0:.3f} s")
                     
     # -------------------------
     # Total
@@ -281,8 +285,6 @@ def processing_pipeline(
     print(f"Events Found:")
     print(f"    - Active: {len(active_events)}")
     print(f"    - Complete: {len(completed_events)}")
-    print("-" * 50)
-    print("Classification Results:")
     print("-" * 50)
     print(f"TOTAL PIPELINE: {perf_counter() - pipeline_start:.3f} s")
     print("-" * 50)

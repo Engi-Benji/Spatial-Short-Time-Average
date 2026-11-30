@@ -7,6 +7,9 @@ from copy import deepcopy
 from sklearn.cluster import HDBSCAN
 import fast_hdbscan
 from time import perf_counter
+import torch
+from torch.utils.data import DataLoader, TensorDataset
+from PyTorch_Darknet53_master.model import darknet53
 
 
 from TDMS_Utilities import get_data
@@ -25,6 +28,11 @@ def processing_pipeline(
     window_start_sample,
     active_events
 ):
+
+    # load the CNN Model
+    classification_net = darknet53(2)
+    classification_net.load_state_dict(torch.load("D:/models/80x120_augmentedtesting_1mspacing_2classes.pth", map_location=torch.device('cpu')))
+    classification_net.eval()
 
     pipeline_start = perf_counter()
 
@@ -203,14 +211,79 @@ def processing_pipeline(
     # -------------------------
         # Classification
     # -------------------------
+    window_height = 120
+    window_width = 20
 
-    print(f"Events Found: {len(events)}")
-    print(f"Active: {len(active_events)}")
-    print(f"Complete: {len(completed_events)}")
+    cnn_windows = []
+    for event in completed_events:
+        sample_midp = int(event[0] + int((event[1] - event[0])/2))
+        channel_midp = int(event[2] + int((event[3] - event[2])/2))
 
+        w = data[(sample_midp - int(window_height/2)):(sample_midp + int(window_height/2) + 1), (channel_midp - int(window_width/2)):(channel_midp + int(window_width/2) + 1)]
+        cnn_windows.append(w)
+
+    window_height += 1
+    window_width += 1
+
+    predicted = None
+    if not len(cnn_windows) == 0:
+
+        # ensure shape format
+        temp_cnn_windows = []
+        for w in cnn_windows:
+            if np.shape(w)[0] == window_height and np.shape(w)[1] == window_width:
+                temp_cnn_windows.append(w)
+
+        cnn_windows = np.array(temp_cnn_windows)
+
+        # normalise the window values
+        cnn_windows_normalised = []
+        for w in cnn_windows:
+
+            minVal = w.min()
+            maxVal = w.max()
+
+            w_normalised = (((w - minVal) / (maxVal - minVal)) - 0.5) * 2
+            cnn_windows_normalised.append(w_normalised)
+
+        cnn_windows_normalised = np.array(cnn_windows_normalised)
+
+        # reformat for use with pytorch
+        cnn_windows_normalised_reshaped = np.array(cnn_windows_normalised).astype(np.float32)
+        cnn_windows_normalised_reshaped = cnn_windows_normalised_reshaped.reshape(-1, 1, window_height, window_width)
+
+        test_dataset = TensorDataset(torch.from_numpy(cnn_windows_normalised_reshaped))
+        test_loader = DataLoader(test_dataset, shuffle=False)
+
+        with torch.no_grad():
+            for batch in test_loader:
+
+                x = batch[0]
+                outputs = classification_net(x)
+                _, predicted = torch.max(outputs.data, 1)
+
+                # for 2 classes: 0 = Cracking, 1 = Other
+                for w, p in zip(x, predicted):
+                    w_img = w.squeeze(0).cpu().numpy()
+                    
+                    fig, ax = plt.subplots()
+                    img1 = ax.imshow(w_img, aspect='auto', interpolation='none')
+                    img1.set_cmap(cm.get_cmap('bwr'))
+                    plt.title(f"Predicted Class: {p.item()}")
+                    plt.show(block=True)
+                    plt.close()
+                    
     # -------------------------
     # Total
     # -------------------------
+    # Active shows the events from the current window that could still overlap in the next
+    # Complete events are not in the next overlap and are ready for processing
+    print(f"Events Found:")
+    print(f"    - Active: {len(active_events)}")
+    print(f"    - Complete: {len(completed_events)}")
+    print("-" * 50)
+    print("Classification Results:")
+    print("-" * 50)
     print(f"TOTAL PIPELINE: {perf_counter() - pipeline_start:.3f} s")
     print("-" * 50)
 

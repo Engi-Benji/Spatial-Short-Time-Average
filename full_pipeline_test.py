@@ -10,6 +10,7 @@ from time import perf_counter
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 from PyTorch_Darknet53_master.model import darknet53
+from tqdm import tqdm
 
 
 from TDMS_Utilities import get_data
@@ -27,7 +28,8 @@ def processing_pipeline(
     threshold,
     num,
     active_events,
-    interval_samples
+    interval_samples,
+    verbose: bool = False
 ):
 
     pipeline_start = perf_counter()
@@ -45,7 +47,8 @@ def processing_pipeline(
         highcut=highcut
     )
 
-    print(f"Filtering: {perf_counter() - t0:.3f} s")
+    if verbose:
+        print(f"Filtering: {perf_counter() - t0:.3f} s")
 
     # -------------------------
     # SSTA
@@ -67,7 +70,8 @@ def processing_pipeline(
         SSTA_Points[1][valid]
     )
 
-    print(f"SSTA: {perf_counter() - t0:.3f} s")
+    if verbose:
+        print(f"SSTA: {perf_counter() - t0:.3f} s")
 
     # -------------------------
     # HDBSCAN Setup
@@ -81,8 +85,9 @@ def processing_pipeline(
         )
     )
 
-    print(f"Point Preparation: {perf_counter() - t0:.3f} s")
-    print(f"Detection Points: {len(point_data)}")
+    if verbose:
+        print(f"Point Preparation: {perf_counter() - t0:.3f} s")
+        print(f"Detection Points: {len(point_data)}")
 
     if len(point_data) != 0:
         # -------------------------
@@ -99,7 +104,8 @@ def processing_pipeline(
 
         clusters = hdb.fit_predict(point_data)
 
-        print(f"HDBSCAN: {perf_counter() - t0:.3f} s")
+        if verbose:
+            print(f"HDBSCAN: {perf_counter() - t0:.3f} s")
 
         # -------------------------
         # Cluster Extraction
@@ -137,7 +143,8 @@ def processing_pipeline(
 
             cluster_info.append(info)
 
-        print(f"Cluster Extraction: {perf_counter() - t0:.3f} s")
+        if verbose:
+            print(f"Cluster Extraction: {perf_counter() - t0:.3f} s")
 
         # -------------------------
         # Association
@@ -209,8 +216,8 @@ def processing_pipeline(
 
     active_events = remaining_events
 
-
-    print(f"Association: {perf_counter() - t0:.3f} s")
+    if verbose:
+        print(f"Association: {perf_counter() - t0:.3f} s")
 
     # -------------------------
         # Classification
@@ -282,32 +289,33 @@ def processing_pipeline(
                 predictions.append(predicted.item())
 
                 # for 2 classes: 0 = Cracking, 1 = Other
-                for w, p in zip(x, predicted):
+                # for w, p in zip(x, predicted):
 
-                    if p.item() == 0:
-                        w_img = w.squeeze(0).cpu().numpy()
+                #     if p.item() == 0:
+                #         w_img = w.squeeze(0).cpu().numpy()
                         
-                        fig, ax = plt.subplots()
-                        img1 = ax.imshow(w_img, aspect='auto', interpolation='none')
-                        img1.set_cmap(cm.get_cmap('bwr'))
-                        plt.title(f"Predicted Class: {p.item()}")
-                        plt.show(block=True)
-                        plt.close()
+                #         fig, ax = plt.subplots()
+                #         img1 = ax.imshow(w_img, aspect='auto', interpolation='none')
+                #         img1.set_cmap(cm.get_cmap('bwr'))
+                #         plt.title(f"Predicted Class: {p.item()}")
+                #         plt.show(block=True)
+                #         plt.close()
 
-    print(f"Classification: {perf_counter() - t0:.3f} s")
-                    
-    # -------------------------
-    # Total
-    # -------------------------
-    # Active shows the events from the current window that could still overlap in the next
-    # Complete events are not in the next overlap and are ready for processing
-    print(f"Events Found:")
-    print(f"    - Active: {len(active_events)}")
-    print(f"    - Complete: {len(completed_events)}")
-    print(f"{predictions}")
-    print("-" * 50)
-    print(f"TOTAL PIPELINE: {perf_counter() - pipeline_start:.3f} s")
-    print("-" * 50)
+    if verbose:
+        print(f"Classification: {perf_counter() - t0:.3f} s")
+                        
+        # -------------------------
+        # Total
+        # -------------------------
+        # Active shows the events from the current window that could still overlap in the next
+        # Complete events are not in the next overlap and are ready for processing
+        print(f"Events Found:")
+        print(f"    - Active: {len(active_events)}")
+        print(f"    - Complete: {len(completed_events)}")
+        print(f"{predictions}")
+        print("-" * 50)
+        print(f"TOTAL PIPELINE: {perf_counter() - pipeline_start:.3f} s")
+        print("-" * 50)
 
     return active_events
 
@@ -324,11 +332,12 @@ def pipeline_loader(folder_location,
     highcut,
     lowcut,
     num,
-    threshold):
+    threshold,
+    verbose: bool = False):
 
     # Data Loader - Best Time: 
 
-    file_array = sorted(os.listdir(folder_location))[0:200]
+    file_array = sorted(os.listdir(folder_location))[0:3]
 
     # 50% overlap between the sampled durations
     interval = int(processing_duration * 0.5)
@@ -338,14 +347,24 @@ def pipeline_loader(folder_location,
     active_events = []
     file_length = None
     data = None
-    for i, file in enumerate(file_array):
+
+
+    for i, file in enumerate(
+        tqdm(
+            file_array,
+            desc="Files",
+            unit="file"
+        )
+    ):
         tdms = TdmsReader(f'{folder_location}{file}')
         if i == 0 and processing_duration == duration:
                 # get_data(tdms, first_chan=-1, last_chan=-1, first_sample=-1, last_sample=-1, spacing=-1)
 
                 t0 = perf_counter()
                 data = get_data(tdms, start_channel, end_channel, native_spacing = native_channel_spacing, spacing = channel_spacing)
-                print(f"TDMS Read: {perf_counter() - t0:.3f} s")
+
+                if verbose:
+                    print(f"TDMS Read: {perf_counter() - t0:.3f} s")
                 
                 active_events = (
                     processing_pipeline(
@@ -357,7 +376,8 @@ def pipeline_loader(folder_location,
                         threshold,
                         num,
                         active_events,
-                        interval_samples
+                        interval_samples,
+                        verbose
                     )
                 )
 
@@ -365,7 +385,8 @@ def pipeline_loader(folder_location,
 
             t0 = perf_counter()
             data = get_data(tdms, start_channel, end_channel, 0, (processing_duration * fs) - 1, native_spacing = native_channel_spacing, spacing = channel_spacing)
-            print(f"TDMS Read: {perf_counter() - t0:.3f} s")
+            if verbose:
+                print(f"TDMS Read: {perf_counter() - t0:.3f} s")
             file_read_length = int(np.shape(np.array(data))[0]/fs)
 
             active_events = (
@@ -378,7 +399,8 @@ def pipeline_loader(folder_location,
                     threshold,
                     num,
                     active_events,
-                    interval_samples
+                    interval_samples,
+                    verbose
                 )
             )
 
@@ -395,7 +417,9 @@ def pipeline_loader(folder_location,
 
                 t0 = perf_counter()
                 data = np.append(data[((interval * fs) - num)::], new_data, axis=0)
-                print(f"Window Update: {perf_counter() - t0:.3f} s")
+                
+                if verbose:
+                    print(f"Window Update: {perf_counter() - t0:.3f} s")
 
                 file_read_length += interval
                 window_start_sample += (
@@ -412,7 +436,8 @@ def pipeline_loader(folder_location,
                         threshold,
                         num,
                         active_events,
-                        interval_samples
+                        interval_samples,
+                        verbose
                     )
                 )
 
@@ -431,7 +456,9 @@ def pipeline_loader(folder_location,
 
                 t0 = perf_counter()
                 data = np.append(data[((interval * fs) - num)::], new_data, axis=0)
-                print(f"Window Update: {perf_counter() - t0:.3f} s")
+                
+                if verbose:
+                    print(f"Window Update: {perf_counter() - t0:.3f} s")
 
                 file_read_length += interval
                 window_start_sample += (
@@ -448,7 +475,8 @@ def pipeline_loader(folder_location,
                         threshold,
                         num,
                         active_events,
-                        interval_samples
+                        interval_samples,
+                        verbose
                     )
                 )
 

@@ -11,6 +11,7 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset
 from PyTorch_Darknet53_master.model import darknet53
 from tqdm import tqdm
+import pickle
 
 
 from TDMS_Utilities import get_data
@@ -229,12 +230,14 @@ def processing_pipeline(
     processing_data = data[num:]
 
     cnn_windows = []
+    locations = []
     for event in completed_events:
         sample_midp = int(event[0] + int((event[1] - event[0])/2))
         channel_midp = int(event[2] + int((event[3] - event[2])/2))
 
         w = processing_data[(sample_midp - int(window_height/2)):(sample_midp + int(window_height/2) + 1), (channel_midp - int(window_width/2)):(channel_midp + int(window_width/2) + 1)]
         cnn_windows.append(w)
+        locations.append([channel_midp, sample_midp])
 
     window_height += 1
     window_width += 1
@@ -244,13 +247,15 @@ def processing_pipeline(
 
         # ensure shape format
         temp_cnn_windows = []
-        for w in cnn_windows:
+        temp_locations = []
+        for w, l in zip(cnn_windows, locations):
             # fig, ax = plt.subplots()
             # img1 = ax.imshow(w, aspect='auto', interpolation='none')
             # img1.set_cmap(cm.get_cmap('bwr'))
 
             if np.shape(w)[0] == window_height and np.shape(w)[1] == window_width:
                 temp_cnn_windows.append(w)
+                temp_locations.append(l)
             #     plt.title(f"Good")
             # else:
             #     plt.title(f"bad")
@@ -259,6 +264,7 @@ def processing_pipeline(
             # plt.close()
 
         cnn_windows = np.array(temp_cnn_windows)
+        locations = temp_locations
 
         # normalise the window values
         cnn_windows_normalised = []
@@ -280,6 +286,7 @@ def processing_pipeline(
         test_loader = DataLoader(test_dataset, shuffle=False)
 
         predictions = []
+        index = 0
         with torch.no_grad():
             for batch in test_loader:
 
@@ -287,6 +294,8 @@ def processing_pipeline(
                 outputs = classification_net(x)
                 _, predicted = torch.max(outputs.data, 1)
                 predictions.append(predicted.item())
+                locations[index].append(predicted.item())
+                index += 1
 
                 # for 2 classes: 0 = Cracking, 1 = Other
                 # for w, p in zip(x, predicted):
@@ -317,7 +326,7 @@ def processing_pipeline(
         print(f"TOTAL PIPELINE: {perf_counter() - pipeline_start:.3f} s")
         print("-" * 50)
 
-    return active_events
+    return active_events, locations
 
 
 def pipeline_loader(folder_location,
@@ -333,6 +342,7 @@ def pipeline_loader(folder_location,
     lowcut,
     num,
     threshold,
+    save_folder,
     verbose: bool = False):
 
     # Data Loader - Best Time: 
@@ -348,12 +358,13 @@ def pipeline_loader(folder_location,
     file_length = None
     data = None
 
-
+    full_classified_events = []
     for i, file in enumerate(
         tqdm(
             file_array,
             desc="Files",
-            unit="file"
+            unit="file",
+            disable = verbose
         )
     ):
         tdms = TdmsReader(f'{folder_location}{file}')
@@ -366,7 +377,7 @@ def pipeline_loader(folder_location,
                 if verbose:
                     print(f"TDMS Read: {perf_counter() - t0:.3f} s")
                 
-                active_events = (
+                active_events, full_classified_events = (
                     processing_pipeline(
                         data,
                         classification_net,
@@ -389,7 +400,7 @@ def pipeline_loader(folder_location,
                 print(f"TDMS Read: {perf_counter() - t0:.3f} s")
             file_read_length = int(np.shape(np.array(data))[0]/fs)
 
-            active_events = (
+            active_events, full_classified_events = (
                 processing_pipeline(
                     data,
                     classification_net,
@@ -403,6 +414,7 @@ def pipeline_loader(folder_location,
                     verbose
                 )
             )
+
 
             while file_read_length < duration:
                 
@@ -426,7 +438,20 @@ def pipeline_loader(folder_location,
                     interval * fs
                 )
 
-                active_events = (
+                
+                # save when we have a full file and clear the array
+                if (window_start_sample % (duration * fs)) == 0:
+                    t0 = perf_counter()
+
+                    with open(f"{save_folder}/{file}", "wb") as fp:  # Pickling
+                                    pickle.dump(full_classified_events, fp)
+
+                    full_classified_events = []
+
+                    if verbose:
+                        print(f"Window Saved: {perf_counter() - t0:.3f} s")
+
+                active_events, classified_events = (
                     processing_pipeline(
                         data,
                         classification_net,
@@ -440,6 +465,8 @@ def pipeline_loader(folder_location,
                         verbose
                     )
                 )
+
+                full_classified_events.extend(classified_events)
 
         else:
             file_read_length = 0
@@ -465,7 +492,19 @@ def pipeline_loader(folder_location,
                     interval * fs
                 )
 
-                active_events = (
+
+                # save when we have a full file and clear the array
+                if (window_start_sample % (duration * fs)) == 0:
+                    t0 = perf_counter()
+                    with open(f"{save_folder}/{file}", "wb") as fp:  # Pickling
+                                    pickle.dump(full_classified_events, fp)
+
+                    full_classified_events = []
+
+                    if verbose:
+                        print(f"Window Saved: {perf_counter() - t0:.3f} s")
+
+                active_events, classified_events = (
                     processing_pipeline(
                         data,
                         classification_net,
@@ -479,6 +518,8 @@ def pipeline_loader(folder_location,
                         verbose
                     )
                 )
+
+                full_classified_events.extend(classified_events)
 
 
 if __name__ == "__main__":
@@ -512,4 +553,13 @@ if __name__ == "__main__":
     classification_net.load_state_dict(torch.load("D:/models/80x120_augmentedtesting_1mspacing_2classes.pth", map_location=torch.device('cpu')))
     classification_net.eval()
 
-    pipeline_loader(folder_location, classification_net, duration, native_channel_spacing, fs, start_channel, end_channel, channel_spacing, processing_duration, highcut, lowcut, num, threshold)
+    # save location for extracted data
+    save_folder = 'D:/pipeline_test_export'
+    # files = os.listdir(save_folder)
+
+    # for file in files:
+    #     with open(f"{save_folder}/{file}", "rb") as fp:  # Pickling
+    #         window_import = pickle.load(fp)
+    #         print(len(window_import))
+
+    pipeline_loader(folder_location, classification_net, duration, native_channel_spacing, fs, start_channel, end_channel, channel_spacing, processing_duration, highcut, lowcut, num, threshold, save_folder, True)

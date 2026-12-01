@@ -15,24 +15,20 @@ from PyTorch_Darknet53_master.model import darknet53
 from TDMS_Utilities import get_data
 from TDMS_Read import TdmsReader
 from filters import filter_waterfall
-from SSTA import ssta
+from SSTA import ssta, plot_mask
 from clustering import cluster_association
 
 def processing_pipeline(
     data,
+    classification_net,
     fs,
     highcut,
     lowcut,
     threshold,
     num,
-    window_start_sample,
-    active_events
+    active_events,
+    interval_samples
 ):
-
-    # load the CNN Model
-    classification_net = darknet53(2)
-    classification_net.load_state_dict(torch.load("D:/models/80x120_augmentedtesting_1mspacing_2classes.pth", map_location=torch.device('cpu')))
-    classification_net.eval()
 
     pipeline_start = perf_counter()
 
@@ -64,6 +60,13 @@ def processing_pipeline(
 
     SSTA_Points = np.nonzero(mask)
 
+    valid = SSTA_Points[0] >= num
+
+    SSTA_Points = (
+        SSTA_Points[0][valid] - num,
+        SSTA_Points[1][valid]
+    )
+
     print(f"SSTA: {perf_counter() - t0:.3f} s")
 
     # -------------------------
@@ -81,121 +84,122 @@ def processing_pipeline(
     print(f"Point Preparation: {perf_counter() - t0:.3f} s")
     print(f"Detection Points: {len(point_data)}")
 
-    # -------------------------
-    # HDBSCAN
-    # -------------------------
-    t0 = perf_counter()
+    if len(point_data) != 0:
+        # -------------------------
+        # HDBSCAN
+        # -------------------------
+        t0 = perf_counter()
 
-    hdb = fast_hdbscan.HDBSCAN(
-        min_cluster_size=4,
-        min_samples=None
-        # copy=False,
-        # n_jobs=-1
-    )
+        hdb = fast_hdbscan.HDBSCAN(
+            min_cluster_size=4,
+            min_samples=None
+            # copy=False,
+            # n_jobs=-1
+        )
 
-    clusters = hdb.fit_predict(point_data)
+        clusters = hdb.fit_predict(point_data)
 
-    print(f"HDBSCAN: {perf_counter() - t0:.3f} s")
+        print(f"HDBSCAN: {perf_counter() - t0:.3f} s")
 
-    # -------------------------
-    # Cluster Extraction
-    # -------------------------
-    t0 = perf_counter()
+        # -------------------------
+        # Cluster Extraction
+        # -------------------------
+        t0 = perf_counter()
 
-    cluster_vals = []
+        cluster_vals = []
 
-    for i in range(0, max(clusters) + 1):
-        cluster_vals.append([])
+        for i in range(0, max(clusters) + 1):
+            cluster_vals.append([])
 
-    tx = np.transpose(SSTA_Points)
+        tx = np.transpose(SSTA_Points)
 
-    for point, l in zip(tx, hdb.labels_):
-        cluster_vals[l].append(point)
+        for point, l in zip(tx, hdb.labels_):
 
-    cluster_info = []
+            if l == -1:
+                continue
+            cluster_vals[l].append(point)
 
-    for c in cluster_vals:
+        cluster_info = []
 
-        c = np.transpose(c)
+        for c in cluster_vals:
 
-        info = []
+            c = np.transpose(c)
 
-        info.append(np.min(c[0]))
-        info.append(np.max(c[0]))
+            info = []
 
-        info.append(np.min(c[1]))
-        info.append(np.max(c[1]))
+            info.append(np.min(c[0]))
+            info.append(np.max(c[0]))
 
-        info.append(np.shape(c)[1])
+            info.append(np.min(c[1]))
+            info.append(np.max(c[1]))
 
-        cluster_info.append(info)
+            info.append(np.shape(c)[1])
 
-    print(f"Cluster Extraction: {perf_counter() - t0:.3f} s")
+            cluster_info.append(info)
 
-    # -------------------------
-    # Association
-    # -------------------------
-    t0 = perf_counter()
+        print(f"Cluster Extraction: {perf_counter() - t0:.3f} s")
 
-    events = cluster_association(
-        deepcopy(cluster_info),
-        0.25,
-        10,
-        1000,
-        -1,
-        100,
-        -1,
-        1000
-    )
+        # -------------------------
+        # Association
+        # -------------------------
+        t0 = perf_counter()
 
-    for event in events:
-        event[0] += window_start_sample
-        event[1] += window_start_sample
+        # merge the new local events
+        events = cluster_association(
+            deepcopy(cluster_info),
+            0.25,
+            20,
+            1000,
+            -1,
+            100,
+            -1,
+            1000
+        )
 
-    for event in events:
+        for event in events:
 
-        merged = False
+            merged = False
 
-        for i, active in enumerate(active_events):
+            for i, active in enumerate(active_events):
 
-            time_overlap = (
-                event[0] <= active[1] + 250
-                and
-                event[1] >= active[0] - 250
-            )
+                time_overlap = (
+                    event[0] <= active[1] - interval_samples + 125
+                    and
+                    event[1] >= active[0] - interval_samples - 125
+                )
 
-            channel_overlap = (
-                event[2] <= active[3] + 10
-                and
-                event[3] >= active[2] - 10
-            )
+                channel_overlap = (
+                    event[2] <= active[3] + 10
+                    and
+                    event[3] >= active[2] - 10
+                )
 
-            if time_overlap and channel_overlap:
+                if time_overlap and channel_overlap:
 
-                active_events[i] = [
+                    active_events[i] = [
 
-                    min(active[0], event[0]),
-                    max(active[1], event[1]),
+                        min(active[0] - interval_samples, event[0]),
+                        max(active[1] - interval_samples, event[1]),
 
-                    min(active[2], event[2]),
-                    max(active[3], event[3]),
+                        min(active[2], event[2]),
+                        max(active[3], event[3]),
 
-                    active[4] + event[4]
+                        active[4] + event[4]
 
-                ]
+                    ]
 
-                merged = True
-                break
+                    merged = True
+                    break
 
-        if not merged:
+            if not merged:
 
-            active_events.append(event)
+                active_events.append(event)
 
     completed_events = []
     remaining_events = []
 
     for event in active_events:
-        if event[1] < (window_start_sample - 250):
+        if event[1] < interval_samples:
 
             completed_events.append(event)
 
@@ -215,26 +219,37 @@ def processing_pipeline(
 
     window_height = 120
     window_width = 20
+    processing_data = data[num:]
 
     cnn_windows = []
     for event in completed_events:
         sample_midp = int(event[0] + int((event[1] - event[0])/2))
         channel_midp = int(event[2] + int((event[3] - event[2])/2))
 
-        w = data[(sample_midp - int(window_height/2)):(sample_midp + int(window_height/2) + 1), (channel_midp - int(window_width/2)):(channel_midp + int(window_width/2) + 1)]
+        w = processing_data[(sample_midp - int(window_height/2)):(sample_midp + int(window_height/2) + 1), (channel_midp - int(window_width/2)):(channel_midp + int(window_width/2) + 1)]
         cnn_windows.append(w)
 
     window_height += 1
     window_width += 1
 
-    predicted = None
+    predictions = []
     if not len(cnn_windows) == 0:
 
         # ensure shape format
         temp_cnn_windows = []
         for w in cnn_windows:
+            # fig, ax = plt.subplots()
+            # img1 = ax.imshow(w, aspect='auto', interpolation='none')
+            # img1.set_cmap(cm.get_cmap('bwr'))
+
             if np.shape(w)[0] == window_height and np.shape(w)[1] == window_width:
                 temp_cnn_windows.append(w)
+            #     plt.title(f"Good")
+            # else:
+            #     plt.title(f"bad")
+
+            # plt.show(block=True)
+            # plt.close()
 
         cnn_windows = np.array(temp_cnn_windows)
 
@@ -257,23 +272,27 @@ def processing_pipeline(
         test_dataset = TensorDataset(torch.from_numpy(cnn_windows_normalised_reshaped))
         test_loader = DataLoader(test_dataset, shuffle=False)
 
+        predictions = []
         with torch.no_grad():
             for batch in test_loader:
 
                 x = batch[0]
                 outputs = classification_net(x)
                 _, predicted = torch.max(outputs.data, 1)
+                predictions.append(predicted.item())
 
                 # for 2 classes: 0 = Cracking, 1 = Other
-                # for w, p in zip(x, predicted):
-                #     w_img = w.squeeze(0).cpu().numpy()
-                    
-                #     fig, ax = plt.subplots()
-                #     img1 = ax.imshow(w_img, aspect='auto', interpolation='none')
-                #     img1.set_cmap(cm.get_cmap('bwr'))
-                #     plt.title(f"Predicted Class: {p.item()}")
-                #     plt.show(block=True)
-                #     plt.close()
+                for w, p in zip(x, predicted):
+
+                    if p.item() == 0:
+                        w_img = w.squeeze(0).cpu().numpy()
+                        
+                        fig, ax = plt.subplots()
+                        img1 = ax.imshow(w_img, aspect='auto', interpolation='none')
+                        img1.set_cmap(cm.get_cmap('bwr'))
+                        plt.title(f"Predicted Class: {p.item()}")
+                        plt.show(block=True)
+                        plt.close()
 
     print(f"Classification: {perf_counter() - t0:.3f} s")
                     
@@ -285,6 +304,7 @@ def processing_pipeline(
     print(f"Events Found:")
     print(f"    - Active: {len(active_events)}")
     print(f"    - Complete: {len(completed_events)}")
+    print(f"{predictions}")
     print("-" * 50)
     print(f"TOTAL PIPELINE: {perf_counter() - pipeline_start:.3f} s")
     print("-" * 50)
@@ -293,6 +313,7 @@ def processing_pipeline(
 
 
 def pipeline_loader(folder_location,
+    classification_net,
     duration,
     native_channel_spacing,
     fs,
@@ -307,7 +328,7 @@ def pipeline_loader(folder_location,
 
     # Data Loader - Best Time: 
 
-    file_array = sorted(os.listdir(folder_location))[0:3]
+    file_array = sorted(os.listdir(folder_location))[0:200]
 
     # 50% overlap between the sampled durations
     interval = int(processing_duration * 0.5)
@@ -329,13 +350,14 @@ def pipeline_loader(folder_location,
                 active_events = (
                     processing_pipeline(
                         data,
+                        classification_net,
                         fs,
                         highcut,
                         lowcut,
                         threshold,
                         num,
-                        window_start_sample,
-                        active_events
+                        active_events,
+                        interval_samples
                     )
                 )
 
@@ -349,17 +371,18 @@ def pipeline_loader(folder_location,
             active_events = (
                 processing_pipeline(
                     data,
+                    classification_net,
                     fs,
                     highcut,
                     lowcut,
                     threshold,
                     num,
-                    window_start_sample,
-                    active_events
+                    active_events,
+                    interval_samples
                 )
             )
 
-            while file_read_length != duration:
+            while file_read_length < duration:
                 
                 new_data = get_data(tdms, 
                                 start_channel, 
@@ -371,7 +394,7 @@ def pipeline_loader(folder_location,
                                 )
 
                 t0 = perf_counter()
-                data = np.append(data[((interval * fs) + 1)::], new_data, axis=0)
+                data = np.append(data[((interval * fs) - num)::], new_data, axis=0)
                 print(f"Window Update: {perf_counter() - t0:.3f} s")
 
                 file_read_length += interval
@@ -382,13 +405,14 @@ def pipeline_loader(folder_location,
                 active_events = (
                     processing_pipeline(
                         data,
+                        classification_net,
                         fs,
                         highcut,
                         lowcut,
                         threshold,
                         num,
-                        window_start_sample,
-                        active_events
+                        active_events,
+                        interval_samples
                     )
                 )
 
@@ -406,7 +430,7 @@ def pipeline_loader(folder_location,
                                 )
 
                 t0 = perf_counter()
-                data = np.append(data[((interval * fs) + 1)::], new_data, axis=0)
+                data = np.append(data[((interval * fs) - num)::], new_data, axis=0)
                 print(f"Window Update: {perf_counter() - t0:.3f} s")
 
                 file_read_length += interval
@@ -417,13 +441,14 @@ def pipeline_loader(folder_location,
                 active_events = (
                     processing_pipeline(
                         data,
+                        classification_net,
                         fs,
                         highcut,
                         lowcut,
                         threshold,
                         num,
-                        window_start_sample,
-                        active_events
+                        active_events,
+                        interval_samples
                     )
                 )
 
@@ -454,4 +479,9 @@ if __name__ == "__main__":
     num = 5
     threshold = 8
 
-    pipeline_loader(folder_location, duration, native_channel_spacing, fs, start_channel, end_channel, channel_spacing, processing_duration, highcut, lowcut, num, threshold)
+    # load the CNN Model
+    classification_net = darknet53(2)
+    classification_net.load_state_dict(torch.load("D:/models/80x120_augmentedtesting_1mspacing_2classes.pth", map_location=torch.device('cpu')))
+    classification_net.eval()
+
+    pipeline_loader(folder_location, classification_net, duration, native_channel_spacing, fs, start_channel, end_channel, channel_spacing, processing_duration, highcut, lowcut, num, threshold)

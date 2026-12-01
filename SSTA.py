@@ -48,9 +48,6 @@ def plot_mask(data, x, save=None):
     else:
         plt.show(block=False)
 
-import numpy as np
-from numba import njit
-
 
 @njit(cache=True, fastmath=True)
 def ssta(

@@ -7,6 +7,7 @@ from clustering import labelled_cluster_association, cluster_association
 from filters import filter_waterfall
 import matplotlib.pyplot as plt
 from tqdm import tqdm
+import random
 import sys
 
 def cnn_event_windows_10(tdms_folder, clusters_folder, save, window_width, window_height):
@@ -1162,14 +1163,397 @@ def new_labelled_cnn_event_windows_30(tdms_folder, labels_folder, clusters_folde
             prior_cInfo = future_prior
             pbar.update(1)
 
+def random_shift_labelled_cnn_event_windows_10(tdms_folder, labels_folder, clusters_folder, save, window_width, window_height):
 
+    tdms_array = load_folder(tdms_folder)
+    tdms_array = sort_array(tdms_array)
+    filenames = sorted([filename for filename in os.listdir(tdms_folder)])
+
+    label_array = sorted(os.listdir(labels_folder))
+
+    clusters_array = sorted(os.listdir(clusters_folder))
+
+    total_clusters = 0
+
+    # soil = True
+    # foot = True
+    # nano = True
+    # fade = True
+    # noise = True
+
+    for file_number, tdms in enumerate(tdms_array):
+
+        if file_number == 0:
+
+            #tdms_data = getData(tdms)
+
+            with open(f"{clusters_folder}/{clusters_array[file_number]}", "rb") as fp:   # Unpickling
+                cluster_data = pickle.load(fp)
+
+            temp = []
+            for c in cluster_data:
+                if 20 <= c[3] - c[2] < 100 and c[1] != c[0] > 0:
+                    temp.append(c)
+
+            cluster_data = temp
+            del temp
+
+            with open(f"{labels_folder}/{label_array[file_number]}", "rb") as fp:   # Unpickling
+                label_data = pickle.load(fp)
+
+            cluster_data = cluster_association(cluster_data, 0.25, 40, 1000, -1, 100, -1, 1000)
+            cluster_data, label_data = labelled_cluster_association(cluster_data, label_data, 0.25, 40, 1000, -1, 100, -1, 1000)
+
+            total_clusters += len(cluster_data)
+
+            for event_number, (cluster, label) in enumerate(zip(cluster_data, label_data)):
+                #time, channel, point count
+
+                # cluster_height = int((cluster[1] - cluster[0]))
+                # cluster_width = int((cluster[3] - cluster[2]))
+
+                # 40 channel buffer to ensure a full gauge length of the event is captured
+                cluster_x = random.randint(0, window_width - 40)
+                cluster_y = random.randint(0, window_height)
+
+                min_channel = cluster[2] - cluster_x
+                max_channel = cluster[2] + (window_width - cluster_x)
+
+                min_sample = cluster[0] - cluster_y
+                max_sample = cluster[0] + (window_height - cluster_y)
+
+                #TDMS, min chan,  max chan, min samp, max samp
+                w = get_data(tdms, int(min_channel), int(max_channel), int(min_sample), int(max_sample))
+                fw = filter_waterfall(w, 1000, 100, -1)
+
+                # bounds = 1000
+                #
+                # fig, ax = plt.subplots()
+                #
+                # img1 = ax.imshow(
+                #     fw,
+                #     interpolation='none',
+                #     vmin=-bounds,
+                #     vmax=bounds
+                # )
+                # img1.set_cmap(plt.colormaps['bwr'])
+                #
+                # # Plot point at (x, y)
+                # ax.scatter(cluster_x, cluster_y, c='black', s=100, marker='x')
+                #
+                # plt.title(f"{cluster_x}, {cluster_y}")
+                # plt.show()
+                # plt.close()
+
+                export = [label, w, fw]
+
+                with open(f"{save}/{label}-{event_number}-{filenames[file_number]}", "wb") as fp:  # Pickling
+                    pickle.dump(export, fp)
+            # break
+        else:
+
+            #tdms_data = np.append(getData(tdms_array[file_number - 1]), getData(tdms), axis=0)
+
+            with open(f"{labels_folder}/{label_array[file_number]}", "rb") as fp:   # Unpickling
+                label_data = pickle.load(fp)
+
+            clust_num = ((file_number + 1) * 2) - 1
+
+            with open(f"{clusters_folder}/{clusters_array[clust_num - 3]}", "rb") as fp:   # Unpickling
+                prior_cluster_data = pickle.load(fp)
+
+            with open(f"{clusters_folder}/{clusters_array[clust_num - 2]}", "rb") as fp:   # Unpickling
+                overlap_cluster_data = pickle.load(fp)
+
+            with open(f"{clusters_folder}/{clusters_array[clust_num - 1]}", "rb") as fp:   # Unpickling
+                cluster_data = pickle.load(fp)
+
+
+            combined = []
+            for c in cluster_data:
+                combined.append([c[0] + 10000, c[1] + 10000, c[2], c[3], c[4]])
+
+            combined.extend(x for x in overlap_cluster_data if x not in combined)
+            combined = (x for x in combined if x not in prior_cluster_data)
+
+            cluster_data = combined
+            del combined
+
+            temp = []
+            for c in cluster_data:
+                if 20 <= c[3] - c[2] < 100 and c[1] != c[0] > 0:
+                    temp.append(c)
+
+            cluster_data = temp
+            del temp
+
+            cluster_data = cluster_association(cluster_data, 0.25, 40, 1000, -1, 100, -1, 1000)
+            cluster_data, label_data = labelled_cluster_association(cluster_data, label_data, 0.25, 40, 1000, -1, 100, -1, 1000)
+
+            for event_number, (cluster, label) in enumerate(zip(cluster_data, label_data)):
+                #time, channel, point count
+
+                # 40 channel buffer to ensure a full gauge length of the event is captured
+                cluster_x = random.randint(0, window_width - 40)
+                cluster_y = random.randint(0, window_height)
+
+                min_channel = cluster[2] - cluster_x
+                max_channel = cluster[2] + (window_width - cluster_x)
+
+                min_sample = cluster[0] - cluster_y - 20
+                max_sample = cluster[0] + (window_height - cluster_y) - 20
+
+
+                if min_sample > 9999:
+                    #second file
+                    w = get_data(tdms_array[file_number], min_channel, max_channel, min_sample - 10000, max_sample - 10000)
+
+                elif max_sample < 10000:
+                    #first file
+                    w = get_data(tdms_array[file_number - 1], min_channel, max_channel, min_sample, max_sample)
+
+                else:
+                    #in the overlap
+                    pt1 = get_data(tdms_array[file_number-1], min_channel, max_channel, first_sample = min_sample)
+
+                    pt2 = get_data(tdms_array[file_number], min_channel, max_channel, last_sample = max_sample-10000)
+
+                    w = np.append(pt1, pt2, axis=0)
+                    del pt1, pt2
+
+                fw = filter_waterfall(w, 1000, 100, -1)
+
+                if label == 'c':
+                    bounds = 1000
+
+                    fig, ax = plt.subplots()
+
+                    img1 = ax.imshow(
+                        fw,
+                        interpolation='none',
+                        vmin=-bounds,
+                        vmax=bounds
+                    )
+                    img1.set_cmap(plt.colormaps['bwr'])
+
+                    # Plot point at (x, y)
+                    ax.scatter(cluster_x, cluster_y, c='black', s=100, marker='x')
+
+                    plt.title(f"{label} = ({cluster_x}, {cluster_y})")
+                    plt.show()
+                    plt.close()
+
+                export = [label, w, fw]
+
+                with open(f"{save}/{label}-{event_number}-{filenames[file_number]}", "wb") as fp:  # Pickling
+                    pickle.dump(export, fp)
+
+def random_shift_new_labelled_cnn_event_windows_30(tdms_folder, labels_folder, clusters_folder, save, window_width, window_height):
+    tdms_array = load_folder(tdms_folder)
+    tdms_array = sort_array(tdms_array)
+    filenames = sorted([filename for filename in os.listdir(tdms_folder)])
+
+    label_array = sorted(os.listdir(labels_folder))
+
+    clusters_array = sorted(os.listdir(clusters_folder))
+
+    prior_cInfo = None
+    with tqdm(total=len(tdms_array)) as pbar:
+        for file_number, tdms in enumerate(tdms_array):
+
+            future_prior = []
+            combined = []
+
+            if file_number == 0:
+
+                for j in range(5):
+                    with open(f"{clusters_folder}{clusters_array[file_number+j]}", "rb") as fp:  # Unpickling
+                        cInfo = pickle.load(fp)
+
+                    if j == 0:
+                        for c in cInfo:
+                            combined.append([c[0], c[1], c[2], c[3], c[4]])
+                    elif j == 4:
+                        combined.extend(x for x in cInfo if x not in combined)
+                        for c in cInfo:
+                            future_prior.append([c[0] - 20000, c[1] - 20000, c[2], c[3], c[4]])
+                    else:
+                        combined.extend(x for x in cInfo if x not in combined)
+
+                cluster_data = combined
+                del combined
+
+                temp = []
+                for c in cluster_data:
+                    if 20 <= c[3] - c[2] < 100 and c[1] != c[0] > 0:
+                        temp.append(c)
+
+                cluster_data = temp
+                del temp
+
+                with open(f"{labels_folder}/{label_array[file_number]}", "rb") as fp:   # Unpickling
+                    label_data = pickle.load(fp)
+
+                cluster_data = cluster_association(cluster_data, 0.25, 40, 1000, -1, 100, -1, 1000)
+
+                filtered_cluster_data = []
+                for cluster in cluster_data:
+                    #time, channel, point count
+
+                    #offset needed when looking at files beyond the first as an extra 20 ms is added to the start when processing to allow for the full file to be processed
+                    sample_midp = cluster[0] + int((cluster[1] - cluster[0])/2)
+
+                    if not (sample_midp - 60 < 0 or sample_midp + 60 > 30000):
+                        filtered_cluster_data.append(cluster)
+
+                for event_number, (cluster, label) in enumerate(zip(filtered_cluster_data, label_data)):
+                    #time, channel, point count
+
+                    # sample_midp = cluster[0] + int((cluster[1] - cluster[0])/2)
+                    # channel_midp = cluster[2] + int((cluster[3] - cluster[2])/2)
+
+                    # 40 channel buffer to ensure a full gauge length of the event is captured
+                    cluster_x = random.randint(0, window_width - 40)
+                    cluster_y = random.randint(0, window_height)
+
+                    min_channel = cluster[2] - cluster_x
+                    max_channel = cluster[2] + (window_width - cluster_x)
+
+                    min_sample = cluster[0] - cluster_y
+                    max_sample = cluster[0] + (window_height - cluster_y)
+
+
+                #TDMS chan chan samp samp
+                    w = get_data(tdms, min_channel, max_channel, min_sample, max_sample)
+                    fw = filter_waterfall(w, 1000, 100, -1)
+
+                    # fig1 = plt.figure()
+                    # img1 = plt.imshow(w, cmap='bwr', vmin=-1000, vmax=1000)
+                    # plt.title(f'{label[2]}')
+                    # fig1.show()
+                    #
+                    # fig1 = plt.figure()
+                    # img1 = plt.imshow(fw, cmap='bwr', vmin=-1000, vmax=1000)
+                    # plt.title(f'{label[2]}')
+                    # fig1.show()
+
+                    label = ''.join(e for e in label[2] if e.isalnum())
+                    export = [label, w, fw]
+
+                    with open(f"{save}/{label}-{event_number}-{filenames[file_number]}", "wb") as fp:  # Pickling
+                        pickle.dump(export, fp)
+
+            else:
+
+                clust_num = ((file_number + 1) * 6) - 1
+
+                combined = []
+                for j in range(1, 6):
+                    with open(f"{clusters_folder}{clusters_array[clust_num - j]}", "rb") as fp:  # Unpickling
+                        cluster_data = pickle.load(fp)
+
+                    if j == 0:
+                        for c in cluster_data:
+                            combined.append([c[0] + 10000, c[1] + 10000, c[2], c[3], c[4]])
+                    if j == 1:
+                        for c in cluster_data:
+                            combined.extend([c[0] + 10000, c[1] + 10000, c[2], c[3], c[4]] for c in cluster_data if [c[0] + 10000, c[1] + 10000, c[2], c[3], c[4]] not in combined)
+                            future_prior.append([c[0] - 20000, c[1] - 20000, c[2], c[3], c[4]])
+                    else:
+                        combined.extend([c[0] + 10000, c[1] + 10000, c[2], c[3], c[4]] for c in cluster_data if [c[0] + 10000, c[1] + 10000, c[2], c[3], c[4]] not in combined)
+
+                with open(f"{clusters_folder}{clusters_array[clust_num - 6]}", "rb") as fp:  # Unpickling
+                    cluster_data = pickle.load(fp)
+
+                combined.extend([c[0] - 20000, c[1] - 20000, c[2], c[3], c[4]] for c in cluster_data if [c[0] - 20000, c[1] - 20000, c[2], c[3], c[4]] not in combined)
+                combined = (x for x in combined if x not in prior_cInfo)
+
+                temp = []
+                for c in combined:
+                    if 20 <= c[3] - c[2] < 100 and c[1] != c[0] > 0:
+                        temp.append(c)
+
+                cluster_data = temp
+                del temp
+
+                with open(f"{labels_folder}/{label_array[file_number]}", "rb") as fp:   # Unpickling
+                    label_data = pickle.load(fp)
+
+                cluster_data = cluster_association(cluster_data, 0.25, 40, 1000, -1, 100, -1, 1000)
+
+                filtered_cluster_data = []
+                for cluster in cluster_data:
+                    #time, channel, point count
+
+                    #offset needed when looking at files beyond the first as an extra 20 ms is added to the start when processing to allow for the full file to be processed
+                    sample_midp = cluster[0] + int((cluster[1] - cluster[0])/2) - 20
+
+                    if not (sample_midp - 60 < 0 or sample_midp + 60 > 40000):
+                        filtered_cluster_data.append(cluster)
+
+                for event_number, (cluster, label) in enumerate(zip(filtered_cluster_data, label_data)):
+                    #time, channel, point count
+
+                    # sample_midp = cluster[0] + int((cluster[1] - cluster[0])/2) - 20
+                    # channel_midp = cluster[2] + int((cluster[3] - cluster[2])/2)
+
+                    # 40 channel buffer to ensure a full gauge length of the event is captured
+                    cluster_x = random.randint(0, window_width - 40)
+                    cluster_y = random.randint(0, window_height)
+
+                    min_channel = cluster[2] - cluster_x
+                    max_channel = cluster[2] + (window_width - cluster_x)
+
+                    min_sample = cluster[0] - cluster_y - 20
+                    max_sample = cluster[0] + (window_height - cluster_y) - 20
+
+
+                    if min_sample > 9999:
+                        #second file
+                        w = get_data(tdms_array[file_number], min_channel, max_channel, min_sample - 10000, max_sample - 10000)
+
+                    elif max_sample < 10000:
+                        #first file
+                        w = get_data(tdms_array[file_number - 1], min_channel, max_channel, min_sample, max_sample)
+
+                    else:
+                        #in the overlap
+                        pt1 = get_data(tdms_array[file_number-1], min_channel, max_channel, first_sample = min_sample)
+
+                        pt2 = get_data(tdms_array[file_number], min_channel, max_channel, last_sample = max_sample - 10000)
+
+                        w = np.append(pt1, pt2, axis=0)
+                        del pt1, pt2
+
+                    fw = filter_waterfall(w, 1000, 100, -1)
+
+                    # fig1 = plt.figure()
+                    # img1 = plt.imshow(w, cmap='bwr', vmin=-1000, vmax=1000)
+                    # plt.title(f'{label[2]}')
+                    # fig1.show()
+                    #
+                    # fig1 = plt.figure()
+                    # img1 = plt.imshow(fw, cmap='bwr', vmin=-1000, vmax=1000)
+                    # plt.title(f'{label[2]}')
+                    # fig1.show()
+
+                    label = ''.join(e for e in label[2] if e.isalnum())
+                    export = [label, w, fw]
+
+                    with open(f"{save}/{label}-{event_number}-{filenames[file_number]}", "wb") as fp:  # Pickling
+                        pickle.dump(export, fp)
+
+
+            prior_cInfo = future_prior
+            pbar.update(1)
 
 if __name__ == '__main__':
 
     device = "G"
-    window = "NNDay"
+    window = "FebruaryDayNew"
     # save = F"{device}:\\CNN Formatted Data - 80 x 120\\{window}"
-    save = F"{device}:\\CNN Formatted Data - 80 x 120\\Noise"
+    save = F"{device}:\\Random Shift CNN Formatted Data - 160 x 240\\{window}3"
+    # save = F"{device}:\\CNN Formatted Data - 160 x 240\\Noise"
 
     # original
     # tdms_folder = f"{device}:/1000Hz Data/{window}/"
@@ -1177,26 +1561,28 @@ if __name__ == '__main__':
     # clusters_folder = f"{device}:/Clusters/{window}/"
 
     # assisted
-    # tdms_folder = f"{device}:/New Data/{window}/DayNew/"
-    # labels_folder = f"{device}:/New Data/{window}/Assisted Labelled Data/"
-    # clusters_folder = f"{device}:/New Data/{window}/Clusters/"
+    tdms_folder = f"{device}:/New Data/{window}/DayNew/"
+    labels_folder = f"{device}:/New Data/{window}/Assisted Labelled Data/"
+    clusters_folder = f"{device}:/New Data/{window}/Clusters/"
 
     # noise
     # tdms_folder = f"{device}:/1000Hz Data/{window}/"
-    tdms_folder = "G:/New Data/NovemberDayNew/DayNew/"
-
-    labels_folder = f"{device}:/Labeled Clusters and Features/Noise/{window}/"
-    clusters_folder = f"{device}:/Clusters/Noise/{window}/"
+    # tdms_folder = "G:/New Data/NovemberNightNew/NightNew/"
+    # labels_folder = f"{device}:/Labeled Clusters and Features/Noise/{window}/"
+    # clusters_folder = f"{device}:/Clusters/Noise/{window}/"
 
     # if window == "FDay" or window == "FNight":
-    #     labelled_cnn_event_windows_30(tdms_folder, labels_folder, clusters_folder, save, 80, 120)
+    #     labelled_cnn_event_windows_30(tdms_folder, labels_folder, clusters_folder, save, 160, 240)
     # else:
-    #     labelled_cnn_event_windows_10(tdms_folder, labels_folder, clusters_folder, save, 80, 120)
+    #     labelled_cnn_event_windows_10(tdms_folder, labels_folder, clusters_folder, save, 160, 240)
 
-    # new_labelled_cnn_event_windows_10(tdms_folder, labels_folder, clusters_folder, save, 80, 120)
-    # new_labelled_cnn_event_windows_30(tdms_folder, labels_folder, clusters_folder, save, 80, 120)
+    # new_labelled_cnn_event_windows_10(tdms_folder, labels_folder, clusters_folder, save, 160, 240)
+    # new_labelled_cnn_event_windows_30(tdms_folder, labels_folder, clusters_folder, save, 160, 240)
 
-    GENERATED_NOISE_event_windows_10(tdms_folder, labels_folder, clusters_folder, save, 80, 120)
+    # GENERATED_NOISE_event_windows_10(tdms_folder, labels_folder, clusters_folder, save, 160, 240)
+
+    # random_shift_labelled_cnn_event_windows_10(tdms_folder, labels_folder, clusters_folder, save, 160, 240)
+    random_shift_new_labelled_cnn_event_windows_30(tdms_folder, labels_folder, clusters_folder, save, 160, 240)
 
     # tdms_directory = "G:/1000Hz Data/NDay/"
     # cluster_directory = "G:/New Data/NovemberSanity/Clusters/"

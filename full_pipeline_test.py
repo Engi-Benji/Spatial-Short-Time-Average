@@ -347,7 +347,7 @@ def pipeline_loader(folder_location,
 
     # Data Loader - Best Time: 
 
-    file_array = sorted(os.listdir(folder_location))[0:3]
+    file_array = sorted(os.listdir(folder_location))
 
     # 50% overlap between the sampled durations
     interval = int(processing_duration * 0.5)
@@ -562,4 +562,20 @@ if __name__ == "__main__":
     #         window_import = pickle.load(fp)
     #         print(len(window_import))
 
-    pipeline_loader(folder_location, classification_net, duration, native_channel_spacing, fs, start_channel, end_channel, channel_spacing, processing_duration, highcut, lowcut, num, threshold, save_folder, True)
+    pipeline_loader(
+         folder_location, 
+         classification_net, 
+         duration, 
+         native_channel_spacing, 
+         fs, 
+         start_channel, 
+         end_channel, 
+         channel_spacing, 
+         processing_duration, 
+         highcut, 
+         lowcut, 
+         num, 
+         threshold, 
+         save_folder
+         )
+         

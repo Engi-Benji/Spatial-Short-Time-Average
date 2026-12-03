@@ -28,6 +28,8 @@ def processing_pipeline(
     lowcut,
     threshold,
     num,
+    window_height,
+    window_width,
     active_events,
     interval_samples,
     verbose: bool = False
@@ -225,8 +227,6 @@ def processing_pipeline(
     # -------------------------
     t0 = perf_counter()
 
-    window_height = 120
-    window_width = 20
     processing_data = data[num:]
 
     cnn_windows = []
@@ -341,13 +341,15 @@ def pipeline_loader(folder_location,
     highcut,
     lowcut,
     num,
+    window_height,
+    window_width,
     threshold,
     save_folder,
     verbose: bool = False):
 
     # Data Loader - Best Time: 
 
-    file_array = sorted(os.listdir(folder_location))
+    file_array = sorted(os.listdir(folder_location))[0:3]
 
     # 50% overlap between the sampled durations
     interval = int(processing_duration * 0.5)
@@ -386,6 +388,8 @@ def pipeline_loader(folder_location,
                         lowcut,
                         threshold,
                         num,
+                        window_height,
+                        window_width,
                         active_events,
                         interval_samples,
                         verbose
@@ -409,6 +413,8 @@ def pipeline_loader(folder_location,
                     lowcut,
                     threshold,
                     num,
+                    window_height,
+                    window_width,
                     active_events,
                     interval_samples,
                     verbose
@@ -460,6 +466,8 @@ def pipeline_loader(folder_location,
                         lowcut,
                         threshold,
                         num,
+                        window_height,
+                        window_width,
                         active_events,
                         interval_samples,
                         verbose
@@ -513,6 +521,8 @@ def pipeline_loader(folder_location,
                         lowcut,
                         threshold,
                         num,
+                        window_height,
+                        window_width,
                         active_events,
                         interval_samples,
                         verbose
@@ -548,6 +558,10 @@ if __name__ == "__main__":
     num = 5
     threshold = 8
 
+    # CNN window size
+    window_height = 120
+    window_width = 20
+
     # load the CNN Model
     classification_net = darknet53(2)
     classification_net.load_state_dict(torch.load("D:/models/80x120_augmentedtesting_1mspacing_2classes.pth", map_location=torch.device('cpu')))
@@ -555,12 +569,6 @@ if __name__ == "__main__":
 
     # save location for extracted data
     save_folder = 'D:/pipeline_test_export'
-    # files = os.listdir(save_folder)
-
-    # for file in files:
-    #     with open(f"{save_folder}/{file}", "rb") as fp:  # Pickling
-    #         window_import = pickle.load(fp)
-    #         print(len(window_import))
 
     pipeline_loader(
          folder_location, 
@@ -574,7 +582,9 @@ if __name__ == "__main__":
          processing_duration, 
          highcut, 
          lowcut, 
-         num, 
+         num,
+         window_height,
+         window_width, 
          threshold, 
          save_folder
          )

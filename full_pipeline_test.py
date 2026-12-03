@@ -349,7 +349,7 @@ def pipeline_loader(folder_location,
 
     # Data Loader - Best Time: 
 
-    file_array = sorted(os.listdir(folder_location))[0:3]
+    file_array = sorted(os.listdir(folder_location))
 
     # 50% overlap between the sampled durations
     interval = int(processing_duration * 0.5)
@@ -357,7 +357,6 @@ def pipeline_loader(folder_location,
     window_start_sample = 0
 
     active_events = []
-    file_length = None
     data = None
 
     full_classified_events = []
@@ -443,13 +442,12 @@ def pipeline_loader(folder_location,
                 window_start_sample += (
                     interval * fs
                 )
-
                 
                 # save when we have a full file and clear the array
                 if (window_start_sample % (duration * fs)) == 0:
                     t0 = perf_counter()
 
-                    with open(f"{save_folder}/{file}", "wb") as fp:  # Pickling
+                    with open(f"{save_folder}/{file_array[i-1]}", "wb") as fp:  # Pickling
                                     pickle.dump(full_classified_events, fp)
 
                     full_classified_events = []
@@ -473,6 +471,10 @@ def pipeline_loader(folder_location,
                         verbose
                     )
                 )
+
+                offset = window_start_sample % (duration * fs)
+                for event in classified_events:
+                    event[1] += offset
 
                 full_classified_events.extend(classified_events)
 
@@ -504,7 +506,8 @@ def pipeline_loader(folder_location,
                 # save when we have a full file and clear the array
                 if (window_start_sample % (duration * fs)) == 0:
                     t0 = perf_counter()
-                    with open(f"{save_folder}/{file}", "wb") as fp:  # Pickling
+
+                    with open(f"{save_folder}/{file_array[i-1]}", "wb") as fp:  # Pickling
                                     pickle.dump(full_classified_events, fp)
 
                     full_classified_events = []
@@ -528,6 +531,10 @@ def pipeline_loader(folder_location,
                         verbose
                     )
                 )
+
+                offset = window_start_sample % (duration * fs)
+                for event in classified_events:
+                    event[1] += offset
 
                 full_classified_events.extend(classified_events)
 

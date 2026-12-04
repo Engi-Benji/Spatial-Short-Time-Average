@@ -100,7 +100,7 @@ def sample_classifications(save_folder, n_samples=100):
         min(n_samples // 2, len(class_other))
     )
 
-    return samples_other + samples_0
+    return samples_0 + samples_other 
 
 def observbed_accuracy_calculator(event_folder, tdms_folder):
 
@@ -154,7 +154,7 @@ def observbed_accuracy_calculator(event_folder, tdms_folder):
             width,
             height,
             linewidth=2,
-            edgecolor='yellow',
+            edgecolor='black',
             facecolor='none'
         )
         ax1.add_patch(rect)
@@ -192,10 +192,10 @@ def observbed_accuracy_calculator(event_folder, tdms_folder):
 
 if __name__ == "__main__":
 
-    num = 3
+    num = 0
 
-    # save location for extracted data
-    save_folder = 'D:/pipeline_test_export/'
+    # # save location for extracted data
+    save_folder = 'D:/Model Classification Test/160x240_raw_1m_upsampled'
     tdms_folder = 'D:/Full Pipeline Test Data/'
 
     event_files = sorted(os.listdir(save_folder))
@@ -226,6 +226,9 @@ if __name__ == "__main__":
         vmin=-1000,
         vmax = 1000
     )
+
+    # plt.xlim(350, 400)
+    # plt.ylim(7000, 5000)
 
     # Extract event positions
     xs = [event[0] for event in windows]

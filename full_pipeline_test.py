@@ -166,6 +166,39 @@ def processing_pipeline(
             1000
         )
 
+        # ymin, ymax, xmin, xmax, points
+        for event in active_events:
+            event[0] -= interval_samples
+            event[1] -= interval_samples
+
+        # bounds = 1000
+        # fig, ax = plt.subplots()
+        # img1 = ax.imshow(data, aspect='auto', interpolation='none', vmin=-bounds, vmax=bounds)
+        # #ax.set_xlim(1200, 1500)
+        # plt.ylabel('Time (seconds)')
+        # plt.xlabel('Distance (Channels)')
+        # img1.set_cmap(cm.get_cmap('bwr'))
+        # fig.colorbar(img1, label= "Nano Strain per Second [nm/m/s]")
+
+        # rects = []
+        # for c in events:
+        #     rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=3, edgecolor="black", facecolor='none')
+        #     rects.append(rect)
+
+        # for c in active_events:
+        #     rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=1, edgecolor="red", facecolor='none')
+        #     rects.append(rect)
+
+
+        # for rect in rects:
+        #     ax.add_patch(rect)
+
+        # plt.show(block=True)
+        # plt.close()
+
+        MAX_TIME_SIZE = 2000      # samples
+        MAX_CHANNEL_SIZE = 100    # channels
+
         for event in events:
 
             merged = False
@@ -173,29 +206,43 @@ def processing_pipeline(
             for i, active in enumerate(active_events):
 
                 time_overlap = (
-                    event[0] <= active[1] - interval_samples + 125
+                    event[0] <= active[1]
                     and
-                    event[1] >= active[0] - interval_samples - 125
+                    event[1] >= active[0]
                 )
 
                 channel_overlap = (
-                    event[2] <= active[3] + 10
+                    event[2] <= active[3]
                     and
-                    event[3] >= active[2] - 10
+                    event[3] >= active[2]
                 )
 
                 if time_overlap and channel_overlap:
 
+                    new_ymin = min(active[0], event[0])
+                    new_ymax = max(active[1], event[1])
+
+                    new_xmin = min(active[2], event[2])
+                    new_xmax = max(active[3], event[3])
+
+                    new_height = new_ymax - new_ymin
+                    new_width = new_xmax - new_xmin
+
+                    if (
+                        new_height > MAX_TIME_SIZE
+                        or
+                        new_width > MAX_CHANNEL_SIZE
+                    ):
+                        active_events.pop(i)
+                        merged = True
+                        break
+
                     active_events[i] = [
-
-                        min(active[0] - interval_samples, event[0]),
-                        max(active[1] - interval_samples, event[1]),
-
-                        min(active[2], event[2]),
-                        max(active[3], event[3]),
-
+                        new_ymin,
+                        new_ymax,
+                        new_xmin,
+                        new_xmax,
                         active[4] + event[4]
-
                     ]
 
                     merged = True
@@ -221,6 +268,36 @@ def processing_pipeline(
 
     if verbose:
         print(f"Association: {perf_counter() - t0:.3f} s")
+
+
+    bounds = 1000
+    fig, ax = plt.subplots(figsize=(14, 8))
+    img1 = ax.imshow(data, aspect='auto', interpolation='none', vmin=-bounds, vmax=bounds)
+    plt.ylabel('Time (seconds)')
+    plt.xlabel('Distance (Channels)')
+    img1.set_cmap(cm.get_cmap('bwr'))
+    fig.colorbar(img1, label= "Nano Strain per Second [nm/m/s]")
+
+    rects = []
+    rects = []
+    for c in events:
+        rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=4, edgecolor="black", facecolor='none')
+        rects.append(rect)
+
+    for c in active_events:
+        rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=2, edgecolor="red", facecolor='none')
+        rects.append(rect)
+
+    for c in completed_events:
+        rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=2, edgecolor="green", facecolor='none')
+        rects.append(rect)
+
+
+    for rect in rects:
+        ax.add_patch(rect)
+
+    plt.show(block=True)
+    plt.close()
 
     # -------------------------
         # Classification
@@ -349,7 +426,7 @@ def pipeline_loader(folder_location,
 
     # Data Loader - Best Time: 
 
-    file_array = sorted(os.listdir(folder_location))
+    file_array = sorted(os.listdir(folder_location))[0:10]
 
     # 50% overlap between the sampled durations
     interval = int(processing_duration * 0.5)
@@ -566,16 +643,16 @@ if __name__ == "__main__":
     threshold = 8
 
     # CNN window size
-    window_height = 120
-    window_width = 20
+    window_height = 240
+    window_width = 40
 
     # load the CNN Model
     classification_net = darknet53(2)
-    classification_net.load_state_dict(torch.load("D:/models/80x120_augmentedtesting_1mspacing_2classes.pth", map_location=torch.device('cpu')))
+    classification_net.load_state_dict(torch.load("D:/models/160x240_raw_1m_upsampled.pth", map_location=torch.device('cpu')))
     classification_net.eval()
 
     # save location for extracted data
-    save_folder = 'D:/pipeline_test_export'
+    save_folder = 'D:/Model Classification Test/160x240_raw_1m_upsampled'
 
     pipeline_loader(
          folder_location, 

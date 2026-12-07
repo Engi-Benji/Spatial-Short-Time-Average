@@ -66,12 +66,18 @@ def processing_pipeline(
 
     SSTA_Points = np.nonzero(mask)
 
-    valid = SSTA_Points[0] >= num
+    valid = SSTA_Points[0] >= (num)
 
-    SSTA_Points = (
-        SSTA_Points[0][valid] - num,
-        SSTA_Points[1][valid]
-    )
+    if np.shape(data)[0] == interval_samples * 2:
+        SSTA_Points = (
+            SSTA_Points[0][valid],
+            SSTA_Points[1][valid]
+        )
+    else:
+        SSTA_Points = (
+            SSTA_Points[0][valid] - (num + 1),
+            SSTA_Points[1][valid]
+        )
 
     if verbose:
         print(f"SSTA: {perf_counter() - t0:.3f} s")
@@ -206,15 +212,15 @@ def processing_pipeline(
             for i, active in enumerate(active_events):
 
                 time_overlap = (
-                    event[0] <= active[1]
+                    event[0] <= active[1] + 125
                     and
-                    event[1] >= active[0]
+                    event[1] >= active[0] - 125
                 )
 
                 channel_overlap = (
-                    event[2] <= active[3]
+                    event[2] <= active[3] + 10
                     and
-                    event[3] >= active[2]
+                    event[3] >= active[2] - 10
                 )
 
                 if time_overlap and channel_overlap:
@@ -270,41 +276,44 @@ def processing_pipeline(
         print(f"Association: {perf_counter() - t0:.3f} s")
 
 
-    bounds = 1000
-    fig, ax = plt.subplots(figsize=(14, 8))
-    img1 = ax.imshow(data, aspect='auto', interpolation='none', vmin=-bounds, vmax=bounds)
-    plt.ylabel('Time (seconds)')
-    plt.xlabel('Distance (Channels)')
-    img1.set_cmap(cm.get_cmap('bwr'))
-    fig.colorbar(img1, label= "Nano Strain per Second [nm/m/s]")
+    # bounds = 1000
+    # fig, ax = plt.subplots(figsize=(14, 8))
+    # img1 = ax.imshow(data, aspect='auto', interpolation='none', vmin=-bounds, vmax=bounds)
+    # plt.ylabel('Time (seconds)')
+    # plt.xlabel('Distance (Channels)')
+    # img1.set_cmap(cm.get_cmap('bwr'))
+    # fig.colorbar(img1, label= "Nano Strain per Second [nm/m/s]")
 
-    rects = []
-    rects = []
-    for c in events:
-        rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=4, edgecolor="black", facecolor='none')
-        rects.append(rect)
+    # rects = []
+    # rects = []
+    # for c in events:
+    #     rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=4, edgecolor="black", facecolor='none')
+    #     rects.append(rect)
 
-    for c in active_events:
-        rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=2, edgecolor="red", facecolor='none')
-        rects.append(rect)
+    # for c in active_events:
+    #     rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=2, edgecolor="red", facecolor='none')
+    #     rects.append(rect)
 
-    for c in completed_events:
-        rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=2, edgecolor="green", facecolor='none')
-        rects.append(rect)
+    # for c in completed_events:
+    #     rect = patches.Rectangle((c[2], c[0]), c[3] - c[2], (c[1] - c[0]), linewidth=2, edgecolor="green", facecolor='none')
+    #     rects.append(rect)
 
 
-    for rect in rects:
-        ax.add_patch(rect)
+    # for rect in rects:
+    #     ax.add_patch(rect)
 
-    plt.show(block=True)
-    plt.close()
+    # plt.show(block=True)
+    # plt.close()
 
     # -------------------------
         # Classification
     # -------------------------
     t0 = perf_counter()
 
-    processing_data = data[num:]
+    if np.shape(data)[0] == interval_samples * 2:
+        processing_data = data
+    else:
+        processing_data = data[num + 1:]
 
     cnn_windows = []
     locations = []
@@ -426,7 +435,7 @@ def pipeline_loader(folder_location,
 
     # Data Loader - Best Time: 
 
-    file_array = sorted(os.listdir(folder_location))[0:10]
+    file_array = sorted(os.listdir(folder_location))
 
     # 50% overlap between the sampled durations
     interval = int(processing_duration * 0.5)
@@ -451,7 +460,6 @@ def pipeline_loader(folder_location,
 
                 t0 = perf_counter()
                 data = get_data(tdms, start_channel, end_channel, native_spacing = native_channel_spacing, spacing = channel_spacing)
-
                 if verbose:
                     print(f"TDMS Read: {perf_counter() - t0:.3f} s")
                 
@@ -475,7 +483,7 @@ def pipeline_loader(folder_location,
         elif i == 0 and processing_duration != duration:
 
             t0 = perf_counter()
-            data = get_data(tdms, start_channel, end_channel, 0, (processing_duration * fs) - 1, native_spacing = native_channel_spacing, spacing = channel_spacing)
+            data = get_data(tdms, start_channel, end_channel, 0, (processing_duration * fs), native_spacing = native_channel_spacing, spacing = channel_spacing)
             if verbose:
                 print(f"TDMS Read: {perf_counter() - t0:.3f} s")
             file_read_length = int(np.shape(np.array(data))[0]/fs)
@@ -510,7 +518,7 @@ def pipeline_loader(folder_location,
                                 )
 
                 t0 = perf_counter()
-                data = np.append(data[((interval * fs) - num)::], new_data, axis=0)
+                data = np.append(data[-(interval_samples + num)::], new_data, axis=0)
                 
                 if verbose:
                     print(f"Window Update: {perf_counter() - t0:.3f} s")
@@ -569,7 +577,7 @@ def pipeline_loader(folder_location,
                                 )
 
                 t0 = perf_counter()
-                data = np.append(data[((interval * fs) - num)::], new_data, axis=0)
+                data = np.append(data[-(interval_samples + num)::], new_data, axis=0)
                 
                 if verbose:
                     print(f"Window Update: {perf_counter() - t0:.3f} s")
@@ -652,7 +660,7 @@ if __name__ == "__main__":
     classification_net.eval()
 
     # save location for extracted data
-    save_folder = 'D:/Model Classification Test/160x240_raw_1m_upsampled'
+    save_folder = 'D:/Model Classification Test/160x240_raw_1m'
 
     pipeline_loader(
          folder_location, 
